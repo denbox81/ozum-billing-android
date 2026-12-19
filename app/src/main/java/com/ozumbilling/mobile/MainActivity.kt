@@ -323,14 +323,33 @@ class MainActivity : ComponentActivity() {
             val dialog = DatePickerDialog(
                 this,
                 { _, year, month, dayOfMonth ->
-                    val dateStr = String.format("%04d-%02d-%02d", year, month + 1, dayOfMonth)
+                    val isoDate = String.format("%04d-%02d-%02d", year, month + 1, dayOfMonth)
+                    val displayDate = String.format("%02d.%02d.%04d", dayOfMonth, month + 1, year)
                     val js = """
                         (function() {
                             var inp = document.querySelector('input[name="expiry_date"]');
                             if (inp) {
-                                inp.value = '$dateStr';
+                                inp.dataset.isoDate = '$isoDate';
+
+                                // 1. Временно ставим ISO-значение и вызываем change,
+                                //    чтобы JS сайта корректно посчитал срок/стоимость
+                                inp.value = '$isoDate';
                                 inp.dispatchEvent(new Event('change', { bubbles: true }));
-                                inp.blur();
+
+                                // 2. Возвращаем отображаемую дату ДД.ММ.ГГГГ
+                                inp.value = '$displayDate';
+
+                                // 3. Перед отправкой формы вернём ISO-значение серверу
+                                var form = inp.closest('form');
+                                if (form && !form.dataset.dateSubmitFixed) {
+                                    form.dataset.dateSubmitFixed = '1';
+                                    form.addEventListener('submit', function() {
+                                        var f = form.querySelector('input[name="expiry_date"]');
+                                        if (f && f.dataset.isoDate) {
+                                            f.value = f.dataset.isoDate;
+                                        }
+                                    });
+                                }
                             }
                         })();
                     """.trimIndent()
