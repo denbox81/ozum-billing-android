@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -94,6 +95,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // ▼ Внедряем фикс поля даты ДО отрисовки страницы (чтобы не мигал ДД.ММ.ГГГГ)
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                view?.evaluateJavascript(getDateFixJs(), null)
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 // ▼ Исправлено: теперь срабатывает и на dealer_login
@@ -107,7 +114,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }, 700)
                 }
-                // ▼ Фикс поля даты: скрываем ДД.ММ.ГГГГ и открываем нативный календарь по клику
+                // ▼ Фикс поля даты (повторно, на случай если DOM ещё не был готов)
                 view?.evaluateJavascript(getDateFixJs(), null)
             }
         }
@@ -269,29 +276,40 @@ class MainActivity : ComponentActivity() {
     }
 
     // ▼ Фикс поля даты: делаем поле текстовым (чтобы WebView не рисовал ДД.ММ.ГГГГ),
-    //    клик открывает нативный DatePicker
+    //    клик открывает нативный DatePicker. MutationObserver следит за появлением полей.
     private fun getDateFixJs(): String {
         return """
             (function() {
                 if (window.__dateFixAdded) return;
                 window.__dateFixAdded = true;
 
-                var dateInputs = document.querySelectorAll('input[type="date"]');
-                dateInputs.forEach(function(inp) {
-                    inp.type = 'text';
-                    inp.setAttribute('readonly', 'readonly');
-                    inp.setAttribute('placeholder', '');
-                    inp.style.color = '#000';
+                function fixDateInputs() {
+                    var dateInputs = document.querySelectorAll('input[type="date"]');
+                    dateInputs.forEach(function(inp) {
+                        if (inp.dataset.dateFixed) return;
+                        inp.dataset.dateFixed = '1';
+                        inp.type = 'text';
+                        inp.setAttribute('readonly', 'readonly');
+                        inp.setAttribute('placeholder', '');
+                        inp.style.color = '#000';
 
-                    inp.addEventListener('mousedown', function(e) {
-                        e.preventDefault();
-                        AndroidBridge.openDatePicker();
+                        inp.addEventListener('mousedown', function(e) {
+                            e.preventDefault();
+                            AndroidBridge.openDatePicker();
+                        });
+                        inp.addEventListener('touchstart', function(e) {
+                            e.preventDefault();
+                            AndroidBridge.openDatePicker();
+                        }, { passive: false });
                     });
-                    inp.addEventListener('touchstart', function(e) {
-                        e.preventDefault();
-                        AndroidBridge.openDatePicker();
-                    }, { passive: false });
+                }
+
+                fixDateInputs();
+
+                var observer = new MutationObserver(function() {
+                    fixDateInputs();
                 });
+                observer.observe(document.documentElement, { childList: true, subtree: true });
             })();
         """.trimIndent()
     }
